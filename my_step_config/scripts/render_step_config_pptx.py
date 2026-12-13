@@ -65,15 +65,36 @@ def theme_for(group):
     return THEME[key]
 
 
+def fmt_wan(value):
+    """元 → 万元精简文案：279800 → 27.98万；300000 → 30万；15000 → 1.5万。"""
+    s = "{:.2f}".format(value / 10000).rstrip("0").rstrip(".")
+    return "{}万".format(s)
+
+
 def fmt_price(trim):
-    return trim.get("price_text") or "¥{:,}".format(trim["price"])
+    return trim.get("price_text") or fmt_wan(trim["price"])
 
 
 def seat_diff_text(trim):
     if trim.get("six_price"):
-        diff = trim["six_price"] - trim["price"]
-        return "五座→六座 +{:.1f}万".format(diff / 10000)
+        return "五座→六座 +{}".format(fmt_wan(trim["six_price"] - trim["price"]))
     return ""
+
+
+def dim_text(data):
+    """标题同行尺寸文案：5080×1999×1780 mm｜轴距 3030 mm。"""
+    d = data.get("dimensions")
+    if not d:
+        return ""
+    if isinstance(d, str):
+        return d
+    parts = []
+    l, w, h = d.get("length"), d.get("width"), d.get("height")
+    if l and w and h:
+        parts.append("{}×{}×{} mm".format(int(l), int(w), int(h)))
+    if d.get("wheelbase"):
+        parts.append("轴距 {} mm".format(int(d["wheelbase"])))
+    return "｜".join(parts)
 
 
 def est_wrapped_lines(text, width_px, font_px=11):
@@ -136,11 +157,16 @@ def render(data, out_path):
     def y_top(price):
         return CHART_BOTTOM - BOX_H - (price - pmin) / span * usable_h
 
-    # 标题 / 副标题（副标题留空则不渲染）
+    # 标题（同行右侧尺寸规格）/ 副标题（留空则不渲染）
     _, tf = add_textbox(slide, PAD_L, 30, W - 2 * PAD_L, 34)
     r = tf.paragraphs[0].add_run()
     r.text = data.get("title", "车型版型阶梯图")
     style_run(r, 20, RED, bold=True)
+    dims = dim_text(data)
+    if dims:
+        rd = tf.paragraphs[0].add_run()
+        rd.text = "  " + dims
+        style_run(rd, 10, GRAY)
 
     if data.get("subtitle"):
         _, tf = add_textbox(slide, PAD_L, 66, W - 2 * PAD_L, 22)
