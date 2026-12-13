@@ -65,18 +65,39 @@ def theme_for(group):
     return THEME[ENERGY_THEME.get(group["energy"].upper(), "blue")]
 
 
+def fmt_wan(value):
+    """元 → 万元精简文案：279800 → 27.98万；300000 → 30万；15000 → 1.5万。"""
+    s = "{:.2f}".format(value / 10000).rstrip("0").rstrip(".")
+    return "{}万".format(s)
+
+
 def fmt_price(trim):
     if trim.get("price_text"):
         return trim["price_text"]
-    return "¥{:,}".format(trim["price"])
+    return fmt_wan(trim["price"])
 
 
 def seat_diff_text(trim):
     """六座版存在时，返回第三行『五座→六座 +X万』；否则空串。"""
     if trim.get("six_price"):
-        diff = trim["six_price"] - trim["price"]
-        return "五座→六座 +{:.1f}万".format(diff / 10000)
+        return "五座→六座 +{}".format(fmt_wan(trim["six_price"] - trim["price"]))
     return ""
+
+
+def dim_text(data):
+    """标题同行尺寸文案：5080×1999×1780 mm｜轴距 3030 mm。"""
+    d = data.get("dimensions")
+    if not d:
+        return ""
+    if isinstance(d, str):
+        return d
+    parts = []
+    l, w, h = d.get("length"), d.get("width"), d.get("height")
+    if l and w and h:
+        parts.append("{}×{}×{} mm".format(int(l), int(w), int(h)))
+    if d.get("wheelbase"):
+        parts.append("轴距 {} mm".format(int(d["wheelbase"])))
+    return "｜".join(parts)
 
 
 def est_wrapped_lines(text, width_px, font_px=11):
@@ -204,6 +225,9 @@ def render(data):
         subtitle_html = '<div class="subtitle">{subtitle}</div>'.format(
             subtitle=esc(data["subtitle"]))
 
+    dims = dim_text(data)
+    dims_html = '<span class="dims">{dims}</span>'.format(dims=esc(dims)) if dims else ""
+
     return """<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -213,7 +237,9 @@ def render(data):
   * {{ margin:0; padding:0; box-sizing:border-box; }}
   body {{ font-family:"Microsoft YaHei","微软雅黑","PingFang SC","Source Han Sans SC",sans-serif; background:#FFFFFF; }}
   .page {{ position:relative; width:{W}px; height:{H}px; margin:0 auto; background:#FFFFFF; overflow:hidden; }}
-  .title {{ position:absolute; left:{PAD_L}px; top:30px; font-size:26px; font-weight:700; color:#C00000; }}
+  .titlebar {{ position:absolute; left:{PAD_L}px; top:30px; display:flex; align-items:baseline; gap:16px; }}
+  .title {{ font-size:26px; font-weight:700; color:#C00000; white-space:nowrap; }}
+  .dims {{ font-size:13px; color:#595959; white-space:nowrap; }}
   .subtitle {{ position:absolute; left:{PAD_L}px; top:66px; font-size:14px; color:#595959; }}
   .glabel {{ position:absolute; height:24px; display:flex; align-items:center; justify-content:center; gap:8px; }}
   .badge {{ display:inline-block; padding:2px 10px; border-radius:4px; font-size:13px; font-weight:700; }}
@@ -227,7 +253,7 @@ def render(data):
   .ann {{ position:absolute; background:transparent; border:none; padding:8px 10px; }}
   .ann ul {{ list-style:none; }}
   .ann li {{ display:flex; align-items:flex-start; gap:7px; margin:4px 0; }}
-  .dot {{ flex:none; width:9px; height:9px; border-radius:50%; margin-top:5px; }}
+  .dot {{ flex:none; display:inline-block; width:9px; height:9px; border-radius:50%; margin-top:5px; }}
   .dot.solid {{ background:#333; }}
   .dot.hollow {{ background:#FFF; border:1.5px solid #888; }}
   .ann-text {{ font-size:11px; color:#000; line-height:1.35; }}
@@ -240,7 +266,7 @@ def render(data):
 </head>
 <body>
 <div class="page">
-  <div class="title">{title}</div>
+  <div class="titlebar"><span class="title">{title}</span>{dims}</div>
   {subtitle}
   {labels}
   <svg class="arrows" width="{W}" height="{H}">{arrows}</svg>
@@ -256,6 +282,7 @@ def render(data):
 </html>""".format(
         W=W, H=H, PAD_L=PAD_L, PAD_R=PAD_R,
         title=esc(data.get("title", "车型版型阶梯图")),
+        dims=dims_html,
         subtitle=subtitle_html,
         labels="".join(labels_html),
         arrows="".join(arrows),
