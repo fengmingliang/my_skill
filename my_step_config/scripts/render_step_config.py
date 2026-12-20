@@ -20,7 +20,8 @@ import pathlib
 
 W, H = 1280, 720
 PAD_L, PAD_R = 70, 70
-CHART_TOP, CHART_BOTTOM = 108, 650
+CHART_TOP, CHART_BOTTOM = 124, 650
+BASE_TOP, BASE_H = 581, 104
 BOX_W, BOX_H = 228, 70
 GROUP_GAP = 36
 BOX_ANN_GAP = 26
@@ -112,24 +113,71 @@ def ann_height(adds, ann_w):
     return ANN_PAD * 2 + lines * ANN_LINE_H
 
 
+def base_config_of(group):
+    raw = group.get("base_config")
+    if not raw:
+        return None
+    if isinstance(raw, list):
+        return {"items": raw}
+    return raw
+
+
+def auto_base_title(group, entry_trim):
+    label = group.get("label", group["energy"])
+    return "入门版基础配置｜{} {} {}".format(label, entry_trim["name"], fmt_price(entry_trim))
+
+
+def fit_base_font(items, col_w):
+    size = 9.0
+    while size > 7.0:
+        font_px = size * 96 / 72
+        fits = True
+        for t in items:
+            units = sum(1 if ord(c) > 0x2E7F else 0.62 for c in t)
+            if units * font_px * 1.08 + 16 > col_w - 4:
+                fits = False
+                break
+        if fits:
+            break
+        size -= 0.5
+    return size
+
+
 def render(data):
     groups = data["groups"]
     n = len(groups)
-    slot_w = (W - PAD_L - PAD_R - GROUP_GAP * (n - 1)) / n
+    has_base = any(base_config_of(g) for g in groups)
+    if n == 1:
+        slot_w = 552.0
+        chart_left = (W - (BOX_W + BOX_ANN_GAP + 286)) / 2
+    else:
+        slot_w = (W - PAD_L - PAD_R - GROUP_GAP * (n - 1)) / n
+        chart_left = PAD_L
+    max_trims = max(len(g["trims"]) for g in groups)
+    if data.get("box_h"):
+        box_h = data["box_h"]
+    elif max_trims >= 5:
+        box_h = 58 if n > 1 else 62
+    elif has_base and max_trims >= 4:
+        box_h = 62
+    else:
+        box_h = BOX_H
+    chart_bottom = BASE_TOP - 15 if has_base else CHART_BOTTOM
 
     all_prices = [t["price"] for g in groups for t in g["trims"]]
     pmin, pmax = min(all_prices), max(all_prices)
     span = (pmax - pmin) or 1
-    usable_h = CHART_BOTTOM - CHART_TOP - BOX_H
+    usable_h = chart_bottom - CHART_TOP - box_h
 
     def y_top(price):
-        return CHART_BOTTOM - BOX_H - (price - pmin) / span * usable_h
+        return chart_bottom - box_h - (price - pmin) / span * usable_h
 
     boxes, anns, arrows = [], [], []
     group_labels = []
+    base_panels = []
 
     for gi, g in enumerate(groups):
-        gx = PAD_L + gi * (slot_w + GROUP_GAP)
+        gx = chart_left + gi * (slot_w + GROUP_GAP)
         theme = theme_for(g)
         trims = sorted(g["trims"], key=lambda t: t["price"])
         label = g.get("label", g["energy"])
@@ -145,7 +193,7 @@ def render(data):
         pos = [(trims[0], y_top(trims[0]["price"]))]
         for lo, hi, adds, ah in transitions:
             price_top = y_top(hi["price"])
-            upper_top = min(price_top, pos[-1][1] - MIN_GAP - BOX_H)
+            upper_top = min(price_top, pos[-1][1] - MIN_GAP - box_h)
             pos.append((hi, upper_top))
 
         for t, top in pos:
@@ -159,7 +207,7 @@ def render(data):
                   <div class="box-price"><span class="box-energy">{energy} {drive}</span>{price}</div>
                   {seat_html}
                 </div>""".format(
-                    left=gx, top=top, bw=BOX_W, bh=BOX_H,
+                    left=gx, top=top, bw=BOX_W, bh=box_h,
                     bg=theme["bg"], border=theme["border"],
                     name=esc(t["name"]), energy=esc(g["energy"]),
                     drive=esc(t["drive"]), price=esc(fmt_price(t)),
@@ -170,7 +218,7 @@ def render(data):
         for i, (lo, hi, adds, ah) in enumerate(transitions):
             top_lo, top_hi = pos[i][1], pos[i + 1][1]
             cx = gx + BOX_W / 2
-            y1, y2 = top_lo, top_hi + BOX_H
+            y1, y2 = top_lo, top_hi + box_h
             arrows.append(
                 '<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" '
                 'stroke="#595959" stroke-width="1.5"/>'
@@ -183,7 +231,7 @@ def render(data):
 
             if adds:
                 ann_left = gx + BOX_W + BOX_ANN_GAP
-                y_low, y_high = top_lo, top_hi + BOX_H
+                y_low, y_high = top_lo, top_hi + box_h
                 mid = (y_low + y_high) / 2
                 ann_top = max(y_high, min(mid - ah / 2, y_low - ah))
                 items_html = []
@@ -204,6 +252,31 @@ def render(data):
                 )
 
         group_labels.append((gx, slot_w, g["energy"], label, theme, min(top for _, top in pos)))
+
+        cfg = base_config_of(g)
+        if cfg and cfg.get("items"):
+            items = cfg["items"]
+            title = cfg.get("title") or auto_base_title(g, trims[0])
+            pad_x = 12
+            col_w = (slot_w - 2 * pad_x - 10 - 2) / 2
+            fs = fit_base_font(items, col_w)
+            split = (len(items) + 1) // 2
+            cols = []
+            for chunk in (items[:split], items[split:]):
+                lis = "".join(
+                    '<li><span class="bd-dot"></span><span>{}</span></li>'.format(esc(t))
+                    for t in chunk
+                )
+                cols.append('<ul style="width:{:.1f}px;">{}</ul>'.format(col_w, lis))
+            base_panels.append(
+                '<div class="base-panel" style="left:{gx:.1f}px;top:{top}px;width:{bw:.1f}px;height:{bh}px;">'
+                '<div class="base-title">{title}</div>'
+                '<div class="base-cols" style="font-size:{fs:.1f}px;">{cols}</div>'
+                '</div>'.format(
+                    gx=gx, top=BASE_TOP, bw=slot_w, bh=BASE_H,
+                    title=esc(title), fs=fs * 96 / 72, cols="".join(cols),
+                )
+            )
 
     labels_html = []
     for gx, sw, energy, label, theme, top_box in group_labels:
@@ -258,10 +331,16 @@ def render(data):
   .dot.hollow {{ background:#FFF; border:1.5px solid #888; }}
   .ann-text {{ font-size:11px; color:#000; line-height:1.35; }}
   .arrows {{ position:absolute; left:0; top:0; }}
-  .legend {{ position:absolute; left:{PAD_L}px; bottom:22px; font-size:13px; color:#595959;
+  .legend {{ position:absolute; right:{PAD_R}px; top:36px; font-size:13px; color:#595959;
              display:flex; align-items:center; gap:18px; }}
   .legend .dot {{ margin-top:0; }}
-  .source {{ position:absolute; right:{PAD_R}px; bottom:22px; font-size:12px; color:#8C8C8C; }}
+  .source {{ position:absolute; left:{PAD_L}px; bottom:4px; font-size:10px; color:#8C8C8C; }}
+  .base-panel {{ position:absolute; background:#F2F2F2; border:1px solid #C8C8C8; border-radius:8px; padding:6px 12px; }}
+  .base-title {{ font-size:14px; font-weight:700; color:#C00000; height:20px; line-height:20px; }}
+  .base-cols {{ display:flex; gap:10px; margin-top:4px; }}
+  .base-cols ul {{ list-style:none; }}
+  .base-cols li {{ display:flex; align-items:center; gap:4px; height:17.5px; line-height:17.5px; color:#000; white-space:nowrap; }}
+  .bd-dot {{ flex:none; width:6px; height:6px; border-radius:50%; background:#333; }}
 </style>
 </head>
 <body>
@@ -272,6 +351,7 @@ def render(data):
   <svg class="arrows" width="{W}" height="{H}">{arrows}</svg>
   {boxes}
   {anns}
+  {base_panels}
   <div class="legend">
     <span><span class="dot solid"></span> 标配 / 升级包含</span>
     <span><span class="dot hollow"></span> 选装</span>
@@ -288,6 +368,7 @@ def render(data):
         arrows="".join(arrows),
         boxes="".join(boxes),
         anns="".join(anns),
+        base_panels="".join(base_panels),
         source=source,
     )
 
