@@ -1,0 +1,19 @@
+{
+  "smtp_host": "smtp.163.com",
+  "smtp_port": 465,
+  "sender": "fml927@163.com",
+  "from_name": "",
+  "default_to": [
+    "fml927@163.com"
+  ],
+  "auth_code": "Py45QCs9AioDJy5oMgkESg==",
+  "updated_at": "2026-12-17 23:11:35",
+  "font": "'Microsoft YaHei', '微软雅黑', 'PingFang SC', 'Heiti SC', sans-serif",
+  "signature": {
+    "name": "冯明亮",
+    "employee_id": "00923997",
+    "phone": "13121730316",
+    "mail": "fengmingliang@huawei.com",
+    "address": "北京.顺义"
+  }
+}
