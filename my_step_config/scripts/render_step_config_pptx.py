@@ -28,7 +28,10 @@ from pptx.oxml.ns import qn
 PX = 1 / 96
 W, H = 1280, 720
 PAD_L, PAD_R = 70, 70
-CHART_TOP, CHART_BOTTOM = 108, 650
+CHART_TOP, CHART_BOTTOM = 124, 650
+BASE_TOP, BASE_H = 581, 104
+BASE_FILL, BASE_BORDER = "F2F2F2", "C8C8C8"
+SOURCE_Y = 699
 BOX_W, BOX_H = 228, 70
 GROUP_GAP = 36
 BOX_ANN_GAP = 26
@@ -139,6 +142,81 @@ def add_textbox(slide, left, top, width, height, anchor=MSO_ANCHOR.TOP):
     return tb, tf
 
 
+def base_config_of(group):
+    """返回 group 的入门版基础配置 dict（支持直接传 items 数组）。"""
+    raw = group.get("base_config")
+    if not raw:
+        return None
+    if isinstance(raw, list):
+        return {"items": raw}
+    return raw
+
+
+def auto_base_title(group, entry_trim):
+    label = group.get("label", group["energy"])
+    return "入门版基础配置｜{} {} {}".format(label, entry_trim["name"], fmt_price(entry_trim))
+
+
+def fit_base_font(items, col_w, max_rows=4):
+    """基础配置字号自适应：从 9pt 起，按保守字宽估算，单行放不下则逐级缩到 7pt。"""
+    size = 9.0
+    while size > 7.0:
+        font_px = size * 96 / 72
+        fits = True
+        for t in items:
+            units = sum(1 if ord(c) > 0x2E7F else 0.62 for c in t)
+            if units * font_px * 1.08 + 16 > col_w - 4:
+                fits = False
+                break
+        if fits:
+            break
+        size -= 0.5
+    return size
+
+
+def draw_base_panel(slide, gx, width, group, entry_trim):
+    cfg = base_config_of(group)
+    if not cfg:
+        return
+    items = cfg.get("items") or []
+    if not items:
+        return
+    board = slide.shapes.add_shape(
+        MSO_SHAPE.ROUNDED_RECTANGLE,
+        Inches(gx * PX), Inches(BASE_TOP * PX),
+        Inches(width * PX), Inches(BASE_H * PX))
+    board.adjustments[0] = 0.05
+    board.fill.solid()
+    board.fill.fore_color.rgb = rgb(BASE_FILL)
+    board.line.color.rgb = rgb(BASE_BORDER)
+    board.line.width = Pt(0.75)
+    disable_shadow(board)
+
+    pad_x = 12
+    title = cfg.get("title") or auto_base_title(group, entry_trim)
+    _, tf = add_textbox(slide, gx + pad_x, BASE_TOP + 5, width - 2 * pad_x, 20)
+    r = tf.paragraphs[0].add_run()
+    r.text = title
+    style_run(r, 10.5, RED, bold=True)
+
+    col_w = (width - 2 * pad_x - 10) / 2
+    fs = fit_base_font(items, col_w)
+    row_h = max(17.5, fs * 1.95)
+    split = (len(items) + 1) // 2
+    for ci, chunk in enumerate([items[:split], items[split:]]):
+        cx = gx + pad_x + ci * (col_w + 10)
+        for ri, text in enumerate(chunk):
+            _, btf = add_textbox(slide, cx, BASE_TOP + 26 + ri * row_h, col_w, row_h)
+            para = btf.paragraphs[0]
+            para.space_after = Pt(0)
+            rd = para.add_run()
+            rd.text = "● "
+            style_run(rd, max(7.0, fs - 0.5), DARK_DOT)
+            rt = para.add_run()
+            rt.text = text
+            style_run(rt, fs, BLACK)
+
+
 def render(data, out_path):
     prs = Presentation()
     prs.slide_width = Inches(13.333)
@@ -147,15 +225,31 @@ def render(data, out_path):
 
     groups = data["groups"]
     n = len(groups)
-    slot_w = (W - PAD_L - PAD_R - GROUP_GAP * (n - 1)) / n
+    has_base = any(base_config_of(g) for g in groups)
+    if n == 1:
+        slot_w = 552.0
+        chart_left = (W - (BOX_W + BOX_ANN_GAP + 286)) / 2
+    else:
+        slot_w = (W - PAD_L - PAD_R - GROUP_GAP * (n - 1)) / n
+        chart_left = PAD_L
+    max_trims = max(len(g["trims"]) for g in groups)
+    if data.get("box_h"):
+        box_h = data["box_h"]
+    elif max_trims >= 5:
+        box_h = 58 if n > 1 else 62
+    elif has_base and max_trims >= 4:
+        box_h = 62
+    else:
+        box_h = BOX_H
+    chart_bottom = BASE_TOP - 15 if has_base else CHART_BOTTOM
 
     all_prices = [t["price"] for g in groups for t in g["trims"]]
     pmin, pmax = min(all_prices), max(all_prices)
     span = (pmax - pmin) or 1
-    usable_h = CHART_BOTTOM - CHART_TOP - BOX_H
+    usable_h = chart_bottom - CHART_TOP - box_h
 
     def y_top(price):
-        return CHART_BOTTOM - BOX_H - (price - pmin) / span * usable_h
+        return chart_bottom - box_h - (price - pmin) / span * usable_h
 
     # 标题（同行右侧尺寸规格）/ 副标题（留空则不渲染）
     _, tf = add_textbox(slide, PAD_L, 30, W - 2 * PAD_L, 34)
@@ -175,7 +269,7 @@ def render(data, out_path):
         style_run(r, 10.5, GRAY)
 
     for gi, g in enumerate(groups):
-        gx = PAD_L + gi * (slot_w + GROUP_GAP)
+        gx = chart_left + gi * (slot_w + GROUP_GAP)
         theme = theme_for(g)
         trims = sorted(g["trims"], key=lambda t: t["price"])
         ann_w = slot_w - BOX_W - BOX_ANN_GAP - 12
@@ -190,13 +284,13 @@ def render(data, out_path):
         pos = [(trims[0], y_top(trims[0]["price"]))]
         for lo, hi, adds, ah in transitions:
             price_top = y_top(hi["price"])
-            upper_top = min(price_top, pos[-1][1] - MIN_GAP - BOX_H)
+            upper_top = min(price_top, pos[-1][1] - MIN_GAP - box_h)
             pos.append((hi, upper_top))
 
         for t, top in pos:
             box = slide.shapes.add_shape(
                 MSO_SHAPE.ROUNDED_RECTANGLE, Inches(gx * PX), Inches(top * PX),
-                Inches(BOX_W * PX), Inches(BOX_H * PX))
+                Inches(BOX_W * PX), Inches(box_h * PX))
             box.adjustments[0] = 0.08
             box.fill.solid()
             box.fill.fore_color.rgb = rgb(theme["bg"])
@@ -235,11 +329,12 @@ def render(data, out_path):
         top_box = min(top for _, top in pos)
         label_text = g.get("label", g["energy"])
         text_w = len(label_text) * 16
-        total_w = 58 + 8 + text_w
+        badge_w = 58 if len(g["energy"]) <= 3 else 74
+        total_w = badge_w + 8 + text_w
         start_x = gx + (BOX_W - total_w) / 2
         badge = slide.shapes.add_shape(
             MSO_SHAPE.ROUNDED_RECTANGLE, Inches(start_x * PX), Inches((top_box - 30) * PX),
-            Inches(58 * PX), Inches(22 * PX))
+            Inches(badge_w * PX), Inches(22 * PX))
         badge.adjustments[0] = 0.12
         badge.fill.solid()
         badge.fill.fore_color.rgb = rgb(theme["badge"])
@@ -248,13 +343,15 @@ def render(data, out_path):
         btf = badge.text_frame
         btf.margin_top = Pt(0)
         btf.margin_bottom = Pt(0)
+        btf.margin_left = Pt(2)
+        btf.margin_right = Pt(2)
         bp = btf.paragraphs[0]
         bp.alignment = PP_ALIGN.CENTER
         br = bp.add_run()
         br.text = g["energy"]
         style_run(br, 11, RGBColor(0xFF, 0xFF, 0xFF), bold=True)
 
-        _, tf = add_textbox(slide, start_x + 66, top_box - 30, text_w, 22, MSO_ANCHOR.MIDDLE)
+        _, tf = add_textbox(slide, start_x + badge_w + 8, top_box - 30, text_w, 22, MSO_ANCHOR.MIDDLE)
         tf.word_wrap = False
         r = tf.paragraphs[0].add_run()
         r.text = label_text
@@ -265,7 +362,7 @@ def render(data, out_path):
             top_lo, top_hi = pos[i][1], pos[i + 1][1]
             cx = gx + BOX_W / 2
             y1 = top_lo            # 下框上沿
-            y2 = top_hi + BOX_H   # 上框下沿
+            y2 = top_hi + box_h   # 上框下沿
             conn = slide.shapes.add_connector(
                 MSO_CONNECTOR.STRAIGHT,
                 Inches(cx * PX), Inches(y1 * PX),
@@ -279,7 +376,7 @@ def render(data, out_path):
 
             if adds:
                 ann_left = gx + BOX_W + BOX_ANN_GAP
-                y_low, y_high = top_lo, top_hi + BOX_H
+                y_low, y_high = top_lo, top_hi + box_h
                 mid = (y_low + y_high) / 2
                 ann_top = max(y_high, min(mid - ah / 2, y_low - ah))
                 _, atf = add_textbox(slide, ann_left, ann_top, ann_w, ah)
@@ -295,21 +392,30 @@ def render(data, out_path):
                     rt.text = a["text"]
                     style_run(rt, 9.5, BLACK)
 
-    # 图例（仅保留标配/选装说明）
-    _, ltf = add_textbox(slide, PAD_L, 684, 500, 22)
+    # 入门版基础配置：每种能源一列，置于该列版型图下方（浅灰圆角背景板）
+    if has_base:
+        for gi, g in enumerate(groups):
+            gx = chart_left + gi * (slot_w + GROUP_GAP)
+            entry = sorted(g["trims"], key=lambda t: t["price"])[0]
+            draw_base_panel(slide, gx, slot_w, g, entry)
+
+    # 图例：右上角右对齐，避免占用底部空间
+    _, ltf = add_textbox(slide, W - PAD_R - 300, 40, 300, 22)
     p = ltf.paragraphs[0]
+    p.alignment = PP_ALIGN.RIGHT
     rd = p.add_run(); rd.text = "● "; style_run(rd, 10, DARK_DOT)
     r = p.add_run(); r.text = "标配 / 升级包含    "; style_run(r, 10, GRAY)
     rd = p.add_run(); rd.text = "○ "; style_run(rd, 10, HOLLOW_DOT)
     r = p.add_run(); r.text = "选装"; style_run(r, 10, GRAY)
 
+    # 来源：页面最底部，左对齐
     if data.get("source"):
-        _, stf = add_textbox(slide, W - PAD_R - 520, 684, 520, 22)
+        _, stf = add_textbox(slide, PAD_L, SOURCE_Y, W - 2 * PAD_L, 18)
         sp = stf.paragraphs[0]
-        sp.alignment = PP_ALIGN.RIGHT
+        sp.alignment = PP_ALIGN.LEFT
         sr = sp.add_run()
         sr.text = data["source"]
-        style_run(sr, 8.5, LIGHT_GRAY)
+        style_run(sr, 7.5, LIGHT_GRAY)
 
     prs.save(out_path)
     print("written:", out_path)
