@@ -1,0 +1,12 @@
+{
+  "consecutive_failures": 0,
+  "last_check_ok_at": "2026-12-20 06:07:43",
+  "last_ok_at": "2026-12-20 06:08:07",
+  "last_result": "ok",
+  "last_detail": "subject=【新品简报】全新蔚来 ET5T 上市简报（发布会 2026-12-19） -> fengmingliang@huawei.com",
+  "last_send_ok_at": "2026-12-20 06:08:07",
+  "last_check_fail_at": "2026-12-18 01:13:53",
+  "last_fail_kind": "check",
+  "last_send_fail_at": "2026-12-17 23:14:32",
+  "last_fail_at": "2026-12-18 01:13:53"
+}
