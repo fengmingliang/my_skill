@@ -95,7 +95,7 @@ python3 $SKILL/scripts/mailer.py test
 ## 重新初始化（仅当账号或授权码变更时）
 
 ```bash
-export SMTP_AUTH_CODE='新的授权码'   # 不要把授权码放在命令行参数或聊天里
+export SMTP_AUTH_CODE="此处应填写邮箱授权码"
 python3 /runtime/user_skills/my_sendmail/scripts/mailer.py init --sender fml927@163.com --to fml927@163.com
 unset SMTP_AUTH_CODE
 python3 /runtime/user_skills/my_sendmail/scripts/mailer.py check   # 确认新授权码可用
