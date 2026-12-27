@@ -128,7 +128,7 @@ def save_config(sender, recipients, auth_code):
         "default_to": recipients,
         "font": FONT_STACK,
         "signature": DEFAULT_SIGNATURE,
-        "auth_code": _obfuscate(auth_code),
+        "auth_code": "此处应填写邮箱授权码"
         "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
     with open(CONFIG_PATH, "w", encoding="utf-8") as f:
@@ -143,7 +143,7 @@ def load_config():
     try:
         with open(CONFIG_PATH, "r", encoding="utf-8") as f:
             cfg = json.load(f)
-        auth_code = _deobfuscate(cfg["auth_code"])
+        auth_code = "此处应填写邮箱授权码"
         if not cfg.get("sender"):
             raise ConfigError("配置缺少 sender 字段")
     except ConfigError:
